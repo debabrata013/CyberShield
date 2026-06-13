@@ -101,24 +101,50 @@ reddit.com
 
 ---
 
-## 🔧 How It Works
+## 🔧 Working Principle & Core Mechanisms
 
-CyberShield manages a clearly-marked section in the system hosts file:
+CyberShield uses a combination of hosts file redirection, system cache flushes, browser process interruption, and dynamic security policy management to enforce website blocking consistently across the OS.
 
-```
+### 1. Host-Based Redirection (IPv4 & IPv6)
+CyberShield manages a clearly marked section in the system hosts file:
+- **macOS / Linux**: `/etc/hosts`
+- **Windows**: `C:\Windows\System32\drivers\etc\hosts`
+
+When protection is active, blocked domains (along with their `www.` subdomains) are redirected to loopback addresses for both IPv4 and IPv6:
+```text
 # ── CyberShield BEGIN ──────────────────────────────────────
 127.0.0.1 facebook.com
 127.0.0.1 www.facebook.com
-127.0.0.1 youtube.com
-127.0.0.1 www.youtube.com
+::1 facebook.com
+::1 www.facebook.com
 # ── CyberShield END ────────────────────────────────────────
 ```
+*CyberShield only ever modifies contents inside this marked section. All other pre-existing hosts configurations are left untouched.*
 
-**Only this section is ever touched.** All other entries in your hosts file are left completely intact.
+### 2. DNS Cache Flushing
+To ensure changes take effect immediately without requiring a system reboot, CyberShield flushes the OS-level DNS cache after every modification:
+- **macOS**: Runs `dscacheutil -flushcache` and sends a `SIGHUP` signal to `mDNSResponder` (`killall -HUP mDNSResponder`).
+- **Linux**: Restarts `systemd-resolved` (or `nscd` on older distributions).
+- **Windows**: Executes `ipconfig /flushdns`.
 
-**Hosts file path:**
-- macOS / Linux: `/etc/hosts`
-- Windows: `C:\Windows\System32\drivers\etc\hosts`
+### 3. Safari Socket Termination
+Safari caches DNS resolutions and keeps socket connections open aggressively. To force Safari to apply the block to tabs that are already open:
+- CyberShield terminates Safari's dedicated network subprocess (`com.apple.WebKit.Networking`).
+- This drops active TCP sockets instantly and forces Safari to re-resolve the blocked domains. The subprocess restarts automatically, ensuring no browser tabs are closed.
+
+### 4. Preventing DNS-over-HTTPS (DoH) & iCloud Private Relay Bypasses
+Modern web browsers and macOS services use protocols designed to encrypt DNS queries and bypass local `/etc/hosts` settings:
+- **iCloud Private Relay (Safari)**: Encrypts web queries using Oblivious DNS-over-HTTPS (ODoH).
+- **Secure DNS / DoH (Chrome/Firefox)**: Queries public DNS servers directly over HTTPS (bypassing the local system resolver).
+
+To prevent these bypasses and force browsers to fall back to the system hosts file, CyberShield blocks the bootstrap/resolver hostnames (e.g. `dns.google`, `cloudflare-dns.com`, `mask.icloud.com`, etc.) by mapping them to loopback addresses.
+
+### 5. Google Chrome Policy Enforcement
+Since Google Chrome has hardcoded IP addresses for DoH servers (enabling it to bootstrap connections without querying hostnames), CyberShield dynamically manages system-wide **Chrome Enterprise Policies** on macOS:
+- Writes `BuiltInDnsClientEnabled = false` (forces Chrome to query the system resolver instead of its internal asynchronous DNS client).
+- Writes `DnsOverHttpsMode = "off"` (completely disables Chrome's Secure DNS).
+- Triggers a preference cache reload (`killall -HUP cfprefsd`).
+- These keys are dynamically deleted when protection is stopped, restoring the user's browser settings back to their exact original state.
 
 ---
 
