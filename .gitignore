@@ -1,0 +1,23 @@
+# CyberShield — .gitignore
+
+node_modules/
+dist/
+coverage/
+.nyc_output/
+
+# Data dir is per-user (stored in ~/.cybershield/)
+# but ignore any local test copies
+data/
+
+# Environment
+.env
+.env.local
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Editor
+.vscode/settings.json
+.idea/
+*.swp
